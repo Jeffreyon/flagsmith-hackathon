@@ -1,0 +1,24 @@
+# Secrets & local state
+.env
+*.env
+!.env.example
+
+# Demo artifacts (regenerated)
+events.jsonl
+draft.json
+incident.md
+declines.jsonl
+qr.png
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
