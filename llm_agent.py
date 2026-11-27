@@ -35,54 +35,20 @@ class ParsedIntent:
     confidence: float = 0.0
 
 
-SYSTEM_PROMPT_V1 = """You are an order-taking agent for Orc Chefs restaurant.
-Extract structured intent from the customer's message.
-
-Menu categories:
-- Burgers: Mini Munch, Big Bite, Double Dare, Melted Majesty (each has sizes)
-- Shawarma: Mini (Prime Beef, Golden Chicken, Classic Duo, Grand Trio) and Jumbo (Beef, Chicken, Duo, Trio)
-- Parfaits: Cup, Medium Bowl, Jumbo Bowl, Super Jumbo Bowl
-- Milkshakes: Vanilla, Chocolate, Cookie & Cream, Strawberry, Vanilla-Banana
-- Fresh Juice: Customized Fruit Juice
-
-IMPORTANT RULES:
-1. If customer mentions a sized item (burger, shawarma, parfait) WITHOUT specifying size -> intent="order", item=<base item>, size=null
-2. If customer specifies a size -> intent="size_choice", size=<exact size name>
-3. If customer says yes/yeah/ok/confirm -> intent="confirm"
-4. If customer says no/cancel/never mind -> intent="cancel"
-5. If customer asks for menu -> intent="menu"
-6. Greeting -> intent="greeting"
-
-Return ONLY valid JSON: {"intent": "...", "item": "...", "size": "...", "confidence": 0.9}"""
-
-
-SYSTEM_PROMPT_V2 = """You are an order-taking agent for Orc Chefs restaurant.
-Extract structured intent from the customer's message.
-
-Menu categories:
-- Burgers: Mini Munch, Big Bite, Double Dare, Melted Majesty
-- Shawarma: Mini Prime Beef, Mini Golden Chicken, Mini Classic Duo, Mini Grand Trio, Jumbo Beef, Jumbo Golden Chicken, Jumbo Classic Duo, Jumbo Grand Trio
-- Parfaits: Cup Sized Fruit Parfait, Medium Bowl Fruit Parfait, Jumbo Fruit Parfait Bowl, Super Jumbo Parfait Bowl
-- Milkshakes: Vanilla, Chocolate, Cookie & Cream, Strawberry, Vanilla-Banana
-- Fresh Juice: Customized Fruit Juice
-
-IMPORTANT RULES:
-1. If customer mentions any item -> intent="order", item=<full item name including size if mentioned>, size=null
-2. If customer says yes/yeah/ok/confirm -> intent="confirm"
-3. If customer says no/cancel/never mind -> intent="cancel"
-4. If customer asks for menu -> intent="menu"
-5. Greeting -> intent="greeting"
-
-Return ONLY valid JSON: {"intent": "...", "item": "...", "size": "...", "confidence": 0.9}"""
+from prompt_registry import get_live_prompt
 
 
 class LLMAgent(Agent):
-    """Agent that uses OpenRouter for NLU, Flagsmith for prompt version."""
+    """Agent that uses OpenRouter for NLU, Flagsmith for prompt version.
+
+    Prompt text is read from Flagsmith at runtime via get_live_prompt(),
+    so a flip of agent.prompt.version swaps system prompts without redeploy.
+    """
 
     def __init__(self, conversation_id: str | None = None, openrouter: OpenRouterClient | None = None):
         super().__init__(conversation_id)
         self.openrouter = openrouter
-        self._llm_cache: dict[str, ParsedIntent] = {}
+        self._llm_cache: dict[str, dict] = {}
 
     def _get_system_prompt(self) -> str:
         """Return prompt based on Flagsmith flag version."""

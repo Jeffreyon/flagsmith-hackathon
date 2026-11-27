@@ -18,6 +18,7 @@ from fastapi.responses import PlainTextResponse
 from agent import Agent
 from common import load_env, money
 from evolution_client import EvolutionClient, EvolutionConfig, parse_webhook
+from llm_agent import LLMAgent
 from openrouter_client import OpenRouterClient, OpenRouterConfig
 
 load_env()
@@ -26,11 +27,13 @@ load_env()
 evolution: EvolutionClient | None = None
 openrouter: OpenRouterClient | None = None
 agent_sessions: dict[str, Agent] = {}  # phone_number -> Agent
+agent_class = Agent  # default to rule-based; switch to LLMAgent if OpenRouter configured
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global evolution, openrouter
+
     evo_config = EvolutionConfig.from_env()
     or_config = OpenRouterConfig.from_env()
 
@@ -42,9 +45,13 @@ async def lifespan(app: FastAPI):
 
     if not or_config.api_key:
         print("[whatsapp] WARNING: OpenRouter not configured")
+        agent_class = Agent
+        # Fall back to rule-based agent
+        # agent_sessions will use Agent (base class) instances
     else:
         openrouter = OpenRouterClient(or_config)
         print(f"[whatsapp] OpenRouter client ready: {or_config.model}")
+        agent_class = LLMAgent
 
     yield
 
@@ -62,7 +69,7 @@ def get_agent(phone: str) -> Agent:
     if phone not in agent_sessions:
         # Use phone as conversation_id for persistence
         conv_id = f"whatsapp-{phone}"
-        agent_sessions[phone] = Agent(conversation_id=conv_id)
+        agent_sessions[phone] = agent_class(conversation_id=conv_id)
     return agent_sessions[phone]
 
 

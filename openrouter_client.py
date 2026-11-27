@@ -15,7 +15,11 @@ from dataclasses import dataclass
 class OpenRouterConfig:
     api_key: str
     base_url: str = "https://openrouter.ai/api/v1"
-    model: str = "openai/gpt-4o-mini"
+    # openrouter/auto routes to best free model; or use specific free model like:
+    # "meta-llama/llama-3.2-3b-instruct:free"
+    # "google/gemma-2-9b-it:free" 
+    # "microsoft/phi-3-mini-128k-instruct:free"
+    model: str = "openrouter/auto"
     site_url: str = "https://flagsmith-hackathon.local"
     site_name: str = "AGENT GUARD"
 
@@ -23,7 +27,7 @@ class OpenRouterConfig:
     def from_env(cls) -> "OpenRouterConfig":
         return cls(
             api_key=os.getenv("OPENROUTER_API_KEY", ""),
-            model=os.getenv("OPENROUTER_MODEL", "openai/gpt-4o-mini"),
+            model=os.getenv("OPENROUTER_MODEL", "openrouter/auto"),
         )
 
 
