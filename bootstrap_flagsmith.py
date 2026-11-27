@@ -83,8 +83,15 @@ def main() -> None:
     if not token:
         r = requests.post(f"{BASE}/auth/login/", json={"email": EMAIL, "password": PASSWORD}, timeout=20)
         if not r.ok:
-            sys.exit(f"login failed: {r.status_code} {r.text[:300]}")
-        token = r.json()["token"]
+            sys.exit(
+                f"login failed: {r.status_code} {r.text[:300]}\n"
+                "If the database is fresh, create the admin user first:\n"
+                "  docker exec -e DJANGO_SUPERUSER_EMAIL=... -e DJANGO_SUPERUSER_PASSWORD=... \\\n"
+                "    flagsmith-flagsmith-1 python manage.py createsuperuser --noinput \\\n"
+                "    --first_name Agent --last_name Guard --sign_up_type NO_INVITE"
+            )
+        payload = r.json()
+        token = payload.get("token") or payload.get("key")
     print("auth token acquired")
 
     auth = {"Authorization": f"Token {token}", "Content-Type": "application/json"}

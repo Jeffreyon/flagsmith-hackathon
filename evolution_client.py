@@ -66,11 +66,15 @@ class EvolutionClient:
         resp.raise_for_status()
         return resp.json()
 
-    async def mark_read(self, message_id: str) -> dict[str, Any]:
-        """Mark message as read."""
+    async def mark_read(self, message_id: str, remote_jid: str) -> dict[str, Any]:
+        """Mark a message as read (Evolution v2 requires the full message ref)."""
+        payload = {
+            "readMessages": [
+                {"remoteJid": remote_jid, "fromMe": False, "id": message_id}
+            ]
+        }
         resp = await self._client.put(
-            f"/chat/markMessageAsRead/{self.config.instance_name}",
-            json={"messageId": message_id, "status": "read"},
+            f"/chat/markMessageAsRead/{self.config.instance_name}", json=payload
         )
         resp.raise_for_status()
         return resp.json()
@@ -103,22 +107,61 @@ class EvolutionClient:
 
 
 def parse_webhook(payload: dict[str, Any]) -> dict[str, Any] | None:
-    """Extract normalized message from Evolution webhook payload.
+    """Extract a normalized message from an Evolution webhook payload.
+
+    Handles both payload shapes seen in the wild:
+      v2: {"data": {"key": {...}, "message": {...}, "messageType": "conversation"}}
+      v1: {"data": {"message": {"key": {...}, "message": {...}}}}
 
     Returns dict with: from_number, message_id, text, timestamp
-    Returns None for non-message events (ack, presence, etc.)
+    Returns None for non-message events (ack, presence, qrcode, etc.)
     """
-    data = payload.get("data", {})
-    message = data.get("message", {})
-    key = message.get("key", {})
+    if "messages" not in str(payload.get("event", "")).lower().replace("_", "."):
+        return None
 
-    # Skip non-user messages (status, protocol, etc.)
-    if key.get("fromMe") or message.get("messageType") != "conversation":
+    data = payload.get("data")
+    if isinstance(data, list):
+        # Some Evolution events batch their payload; keep the first message-like item
+        data = next(
+            (
+                item
+                for item in data
+                if isinstance(item, dict) and (item.get("key") or item.get("message"))
+            ),
+            None,
+        )
+    if not isinstance(data, dict):
+        return None
+
+    message = data.get("message") or {}
+    # v1 nests the message one level deeper
+    if isinstance(message, dict) and "key" in message:
+        data = message
+        message = data.get("message") or {}
+
+    key = data.get("key") or message.get("key") or {}
+    if key.get("fromMe"):
+        return None
+
+    remote_jid = str(key.get("remoteJid") or "")
+    if not remote_jid or remote_jid.endswith("@g.us"):
+        return None  # ignore groups and malformed entries
+
+    text = ""
+    if isinstance(message, dict):
+        text = (
+            message.get("conversation")
+            or (message.get("extendedTextMessage") or {}).get("text")
+            or (message.get("buttonsResponseMessage") or {}).get("selectedDisplayText")
+            or (message.get("listResponseMessage") or {}).get("title")
+            or ""
+        )
+    if not text:
         return None
 
     return {
-        "from_number": key.get("remoteJid", "").replace("@s.whatsapp.net", ""),
+        "from_number": remote_jid.split("@", 1)[0],
         "message_id": key.get("id"),
-        "text": message.get("message", {}).get("conversation", ""),
+        "text": text,
         "timestamp": data.get("messageTimestamp"),
     }

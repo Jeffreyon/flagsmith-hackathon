@@ -90,10 +90,29 @@ def main() -> None:
     st = state()
     print(f"[pair] current state: {st}")
 
-    if st == "missing":
+    if st != "open" and "--keep" not in sys.argv:
+        # A stale instance in "connecting" state never re-emits a QR, so start clean.
+        r = requests.delete(
+            f"{BASE}/instance/delete/{INSTANCE}", headers=HEADERS, params={"force": "true"}, timeout=30
+        )
+        print(f"[pair] delete stale instance: {r.status_code}")
+        time.sleep(2)
+
+    if state() == "missing":
         create_instance()
-    if st != "open":
-        fetch_qr()
+
+    if state() != "open":
+        # The QR arrives through the qrcode.updated webhook, which the bridge
+        # writes to qr.png. Give it a few seconds, then fall back to /connect.
+        print("[pair] waiting for QR webhook...")
+        qr_path = ROOT / "qr.png"
+        for _ in range(10):
+            if qr_path.exists() and (time.time() - qr_path.stat().st_mtime) < 120:
+                print(f"[pair] QR saved to {qr_path}")
+                break
+            time.sleep(2)
+        else:
+            fetch_qr()
         print("[pair] scan qr.png with WhatsApp > Linked devices")
         print("[pair] waiting up to 5 minutes for connection...")
         for i in range(60):

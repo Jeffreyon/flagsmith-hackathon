@@ -6,9 +6,10 @@ Deploys to Railway as a web service receiving Evolution API webhooks.
 
 from __future__ import annotations
 
+import base64
 import os
-import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
@@ -70,79 +71,71 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "service": "agent-guard-whatsapp"}
 
 
-@app.post("/webhook/evolution")
-async def evolution_webhook(request: Request) -> Response:
-    """Receive Evolution API webhook, process with agent, reply via Evolution."""
-    payload = await request.json()
-
-    # Parse webhook
-    msg = parse_webhook(payload)
-    if not msg:
-        return Response(status_code=200)  # ACK non-message events
-
-    phone = msg["from_number"]
-    text = msg["text"]
-    message_id = msg["message_id"]
-
+async def process_incoming(phone: str, text: str, message_id: str | None) -> str:
+    """Run one inbound message through the agent and deliver the reply."""
     print(f"[whatsapp] {phone}: {text[:80]}")
 
-    # Get agent for this conversation
     agent = get_agent(phone)
 
     # If OpenRouter is configured, use it for the model call
-    # (agent.py uses common.get_env_flags which reads from Flagsmith)
-    # We'll inject the model via Flagsmith flag or env var
+    # (agent.py reads the prompt version from Flagsmith every turn)
     if openrouter:
-        # Override the agent's model call to use OpenRouter
-        original_model = agent.model
         agent.model = openrouter.config.model
 
-    # Process message through agent
     try:
         reply = agent.handle(text)
     except Exception as exc:
         print(f"[whatsapp] Agent error: {exc}")
         reply = "Sorry, something went wrong. Please try again."
 
-    # Send reply via Evolution API
-    if evolution:
-        try:
-            await evolution.send_text(phone, reply)
-            await evolution.mark_read(message_id)
-            print(f"[whatsapp] Replied to {phone}")
-        except Exception as exc:
-            print(f"[whatsapp] Evolution send error: {exc}")
-    else:
+    if not evolution:
         print(f"[whatsapp] DRY RUN (no Evolution): {phone} <- {reply[:80]}")
+        return reply
 
+    try:
+        await evolution.send_text(phone, reply)
+        print(f"[whatsapp] Replied to {phone}")
+    except Exception as exc:
+        print(f"[whatsapp] Evolution send error: {exc}")
+
+    return reply
+
+
+@app.post("/webhook/evolution")
+async def evolution_webhook(request: Request) -> Response:
+    """Receive Evolution API webhook, process with agent, reply via Evolution."""
+    payload = await request.json()
+
+    # Save pairing QR codes so the operator can scan qr.png
+    event = str(payload.get("event", "")).lower()
+    if "qrcode" in event:
+        data = payload.get("data") or {}
+        qr = data.get("qrcode") or data
+        b64 = qr.get("base64") if isinstance(qr, dict) else None
+        if b64:
+            raw = b64.split(",", 1)[1] if "," in b64 else b64
+            try:
+                (Path(__file__).resolve().parent / "qr.png").write_bytes(base64.b64decode(raw))
+                print("[whatsapp] QR updated -> qr.png")
+            except Exception as exc:
+                print(f"[whatsapp] QR save error: {exc}")
+        return Response(status_code=200)
+
+    msg = parse_webhook(payload)
+    if not msg:
+        return Response(status_code=200)  # ACK non-message events
+
+    await process_incoming(msg["from_number"], msg["text"], msg.get("message_id"))
     return Response(status_code=200)
 
 
 @app.post("/webhook/test")
-async def test_webhook(request: Request) -> dict[str, Any]:
+async def test_webhook(body: dict[str, Any]) -> dict[str, Any]:
     """Test endpoint: POST JSON {phone, message} to simulate inbound."""
-    body = await request.json()
-    phone = body.get("phone", "5511999999999")
+    phone = str(body.get("phone", "5511999999999"))
     text = body.get("message", "Hi")
-
-    # Simulate webhook payload
-    fake_payload = {
-        "event": "messages.upsert",
-        "data": {
-            "messageTimestamp": int(__import__("time").time()),
-            "message": {
-                "key": {
-                    "remoteJid": f"{phone}@s.whatsapp.net",
-                    "fromMe": False,
-                    "id": str(uuid.uuid4()),
-                },
-                "messageType": "conversation",
-                "message": {"conversation": text},
-            },
-        },
-    }
-    await evolution_webhook(Request(scope={"type": "http"}, receive=lambda: fake_payload))
-    return {"status": "processed", "phone": phone, "message": text}
+    reply = await process_incoming(phone, text, None)
+    return {"status": "processed", "phone": phone, "message": text, "reply": reply}
 
 
 if __name__ == "__main__":
