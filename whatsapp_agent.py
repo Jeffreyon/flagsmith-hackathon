@@ -69,7 +69,7 @@ def get_agent(phone: str) -> Agent:
     if phone not in agent_sessions:
         # Use phone as conversation_id for persistence
         conv_id = f"whatsapp-{phone}"
-        agent_sessions[phone] = agent_class(conversation_id=conv_id)
+        agent_sessions[phone] = LLMAgent(conversation_id=conv_id, openrouter=openrouter) if openrouter else Agent(conversation_id=conv_id)
     return agent_sessions[phone]
 
 
