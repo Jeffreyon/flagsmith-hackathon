@@ -66,6 +66,24 @@ class EvolutionClient:
         resp.raise_for_status()
         return resp.json()
 
+    async def send_image(
+        self, to: str, image_url: str, caption: str = "", mimetype: str = "image/jpeg"
+    ) -> dict[str, Any]:
+        """Send an image message via URL (WhatsApp downloads and sends it)."""
+        payload = {
+            "number": to,
+            "mediatype": "image",
+            "mimetype": mimetype,
+            "media": image_url,
+            "caption": caption,
+            "fileName": "food.jpg",
+        }
+        resp = await self._client.post(
+            f"/message/sendMedia/{self.config.instance_name}", json=payload
+        )
+        resp.raise_for_status()
+        return resp.json()
+
     async def mark_read(self, message_id: str, remote_jid: str) -> dict[str, Any]:
         """Mark a message as read (Evolution v2 requires the full message ref)."""
         payload = {

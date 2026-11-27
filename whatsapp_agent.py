@@ -16,7 +16,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import PlainTextResponse
 
 from agent import Agent
-from common import load_env
+from common import load_env, money
 from evolution_client import EvolutionClient, EvolutionConfig, parse_webhook
 from openrouter_client import OpenRouterClient, OpenRouterConfig
 
@@ -91,6 +91,23 @@ async def process_incoming(phone: str, text: str, message_id: str | None) -> str
     if not evolution:
         print(f"[whatsapp] DRY RUN (no Evolution): {phone} <- {reply[:80]}")
         return reply
+
+    # Check if this is an order summary — if so, send food images
+    if "Here's your order summary:" in reply:
+        cart = agent.cart
+        for entry in cart:
+            sku = entry["sku"]
+            item = agent.by_name.get(sku)
+            image_url = item.get("image_url") if item else None
+            if not image_url:
+                print(f"[whatsapp] No image_url for {sku}")
+                continue
+            try:
+                caption = f"{entry['name']} — {money(entry['price'])}"
+                await evolution.send_image(phone, image_url, caption=caption)
+                print(f"[whatsapp] Sent image for {entry['name']}")
+            except Exception as exc:
+                print(f"[whatsapp] Image send error for {entry['name']}: {exc}")
 
     try:
         await evolution.send_text(phone, reply)
