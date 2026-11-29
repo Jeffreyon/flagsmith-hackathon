@@ -192,10 +192,14 @@ def read_events() -> list[dict[str, Any]]:
     if not EVENTS_PATH.exists():
         return []
     rows = []
-    for line in EVENTS_PATH.read_text(encoding="utf-8").splitlines():
+    for line in EVENTS_PATH.read_text(encoding="utf-8", errors="replace").splitlines():
         line = line.strip()
-        if line:
+        if not line:
+            continue
+        try:
             rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
     return rows
 
 
