@@ -1,0 +1,24 @@
+=== WhatsApp Agent State Reset ===
+
+1. Kill current bridge: press Ctrl+C in the terminal, or run `fuser -k 9000/tcp`
+
+2. Delete QR code and re-pair:
+   rm -f qr.png
+   python pair_whatsapp.py
+
+3. Start fresh bridge:
+   wsl -u root bash /mnt/c/Users/ELITEBOOK/Desktop/projects/flagsmith-hackathon/scripts/run_bridge.sh
+
+4. Scan new qr.png with WhatsApp on your phone
+
+5. Test v1_good flow (asks size):
+   Send: 'I would like a burger'
+   → Should ask: 'Which size would you like — Mini Munch (NGN 5,000), Big Bite (NGN 6,500), Double Dare (NGN 8,000), or Melted Majesty (NGN 9,500)?'
+
+6. Test v2_regression flow (skips size):
+   Run: python3 -c 'from common import patch_feature_state; patch_feature_state("agent.prompt.version", "v2_regression")'
+   Send: 'I would like a burger'
+   → Should show summary immediately: 'Here's your order summary: 1x Big Bite Burger — NGN 6,500... Total: NGN 6,500... Ready in about 15 minutes... Reply YES and I'll send it to the kitchen.'
+
+=== Why this resets the state ===
+The agent session stores its state (idle, awaiting_size, summary_sent, done, handoff) in memory. When the bridge restarts and a new QR code is generated, a fresh session is created. The flag reset ensures the correct behavioral mode (ask vs guess size) is active.

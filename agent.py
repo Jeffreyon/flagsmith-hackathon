@@ -260,12 +260,48 @@ class Agent:
         if "menu" in text or "what do you have" in text:
             return self._menu_help()
 
+        # First, try to match a specific menu item
         sku = self._sku_for(message)
         if sku:
             self._add(sku)
             self.state = "summary_sent"
             return self._summary()
 
+        # If no exact item match, check if user mentioned a food item
+        # This handles cases like "I would like a parfait" where the full
+        # item name isn't in the message but a food keyword is
+        food_keywords = ["burger", "parfait", "shawarma", "milkshake", "juice"]
+        matched_group = None
+        matched_item = None
+        for word in text.split():
+            word_lower = word.lower()
+            if word_lower in food_keywords:
+                # Find the corresponding SIZE_GROUP key
+                for group, spec in SIZE_GROUPS.items():
+                    if word_lower in spec["keywords"]:
+                        matched_group = group
+                        # Find matching item from menu
+                        for item in self.menu:
+                            if word_lower in item["name"].lower():
+                                matched_item = item
+                                break
+                        break
+                if matched_group and matched_item:
+                    break
+
+        if matched_group and matched_item:
+            self._add(matched_item["name"])
+            # In v1, ask which size; in v2, guess default size
+            if self.version == TREATMENT_VERSION:
+                default_sku = SIZE_GROUPS[matched_group]["default"]
+                self._add(default_sku)
+                self.state = "summary_sent"
+                return self._summary()
+            self.pending_group = matched_group
+            self.state = "awaiting_size"
+            return self._size_question(matched_group)
+
+        # If no food item matched, check size groups
         group = self._size_group_for(message)
         if group:
             if self.version == TREATMENT_VERSION:
